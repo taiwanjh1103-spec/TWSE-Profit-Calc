@@ -318,20 +318,21 @@
         }
 
         .fee-detail-title {
-            font-size: 11px;
+            font-size: 11.5px;
             font-weight: 600;
             color: #64748b;
             margin-bottom: 5px;
             padding-bottom: 3px;
             border-bottom: 1px solid #f1f5f9;
-            display: flex;
-            justify-content: space-between;
         }
 
-        .fee-rule-hint {
-            font-size: 11px;
-            color: #94a3b8;
-            font-weight: normal;
+        .fee-total-row {
+            margin-top: 4px;
+            padding-top: 4px;
+            border-top: 1px dashed #e2e8f0;
+            margin-bottom: 0 !important;
+            font-weight: 600;
+            color: #333;
         }
 
         .breakeven-container {
@@ -487,26 +488,27 @@
             <div class="result-box">
                 <div>
                     <div class="summary-row">
-                        <span>買入總成本（含買入手續費）：</span>
+                        <span>買入總成本：</span>
                         <span><b id="totalCost" style="color:#111;">0</b> 元</span>
                     </div>
 
                     <div class="fee-detail-card">
-                        <div class="fee-detail-title">
-                            <span>交易費用明細（以保本賣價估算）</span>
-                            <span class="fee-rule-hint" id="feeRuleSummary">牌告 0.1425% × 2.8折</span>
-                        </div>
+                        <div class="fee-detail-title">交易費用明細</div>
                         <div class="summary-row">
-                            <span>買入手續費 <span class="fee-rule-hint" id="buyFeeRule">(買進金額 × 費率，低消 20 元)</span>：</span>
+                            <span>買入手續費：</span>
                             <span><b id="buyFee" style="color:#333;">0</b> 元</span>
                         </div>
                         <div class="summary-row">
-                            <span>預估賣出手續費 <span class="fee-rule-hint" id="sellFeeRule">(賣出金額 × 費率，低消 20 元)</span>：</span>
+                            <span>賣出手續費：</span>
                             <span><b id="sellFee" style="color:#333;">0</b> 元</span>
                         </div>
-                        <div class="summary-row" style="margin-bottom: 0;">
-                            <span>預估交易稅 <span class="fee-rule-hint" id="taxRule">(賣出金額 × 0.3%)</span>：</span>
+                        <div class="summary-row">
+                            <span>交易稅：</span>
                             <span><b id="sellTax" style="color:#333;">0</b> 元</span>
+                        </div>
+                        <div class="summary-row fee-total-row">
+                            <span>預估總交易費用 (買賣手續費+稅)：</span>
+                            <span><b id="totalTradeFee" style="color:#111;">0</b> 元</span>
                         </div>
                     </div>
 
@@ -588,11 +590,9 @@
         calculate();
     };
 
-    // 判斷是否為權證（支援陣列 type 欄位與代號規則過濾）
     function isWarrantItem(code, name, type) {
         const t = (type || '').toString().toLowerCase();
         if (t === 'warrant' || t.includes('權證')) return true;
-        // 認購/認售權證代號多為 6 碼（03~08 開頭且含購/售/牛/熊字樣，或 6 碼含英文尾碼）
         if (/^0[3-8]\d{3}[A-Z0-9]$/i.test(code)) return true;
         if (code.length === 6 && !code.startsWith('00') && /[購售牛熊展]/.test(name)) return true;
         return false;
@@ -606,7 +606,6 @@
             let normalized = {};
 
             if (Array.isArray(data)) {
-                // 相容陣列結構：[{ code, name, price, type }, ...]
                 data.forEach(item => {
                     let code = (item.code || '').toString().trim().toUpperCase();
                     let name = (item.name || item.n || '').toString().trim();
@@ -617,7 +616,6 @@
                     normalized[code] = { n: name, p: price, type: type };
                 });
             } else if (data && typeof data === 'object') {
-                // 相容物件結構：{ updated_at, stocks: { "2330": { n, p } } }
                 updatedAt = data.updated_at || '';
                 let rawStocks = data.stocks || {};
                 Object.keys(rawStocks).forEach(rawCode => {
@@ -744,13 +742,10 @@
         });
     }
 
-    // 前端依據「代號與名稱」自動推論最可能的交易稅率（不改 JSON，且保留手動點選覆蓋）
     function inferTaxByCodeAndName(code, name) {
         const upperCode = (code || '').trim().toUpperCase();
         const cleanName = (name || '').trim();
 
-        // 1. 債券 / 債券 ETF：名稱含「債」，或 00 開頭且以 B 結尾（如 00679B） -> 免稅 (0%)
-        // 註：2881B、2882B 等 4 碼+B 為金融特別股，屬一般股票 (0.3%)
         const isBondEtf = upperCode.startsWith('00') && upperCode.endsWith('B');
         const isPreferredStock = /^\d{4}[A-Z]$/.test(upperCode);
         if (!isPreferredStock && (upperCode.endsWith('B') || cleanName.includes('債') || isBondEtf)) {
@@ -758,13 +753,11 @@
             return;
         }
 
-        // 2. 其餘 ETF（例如 0050、00878、00631L、00400A 等 00 開頭） -> ETF (0.1%)
         if (upperCode.startsWith('00')) {
             setTax(0.001, document.getElementById('taxEtf'));
             return;
         }
 
-        // 3. 4 位數股票代號或一般非 ETF 代號 -> 一般股票 (0.3%)
         if (/^\d{4}[A-Z]?$/.test(upperCode) || !upperCode.startsWith('00')) {
             setTax(0.003, document.getElementById('taxNormal'));
         }
@@ -883,7 +876,6 @@
                 btns[idx].classList.add('active');
             }
         } else {
-            // 清空時維持預設無折扣 10
             currentDiscount = 10;
             localStorage.removeItem('tw_discount');
         }
@@ -920,23 +912,13 @@
         let buyFee = (currentDiscount === 0 || buyBase <= 0) ? 0 : Math.max(minFee, Math.floor(buyBase * feeRate));
         let totalBuyCost = buyBase + buyFee;
 
-        // 更新規則文字提示
-        let discountLabel = currentDiscount === 0 ? '免手續費 (0折)' : (currentDiscount === 10 ? '無折扣 (10折)' : `${currentDiscount}折`);
-        document.getElementById('feeRuleSummary').innerText = `牌告 0.1425% × ${discountLabel}`;
-
-        let feeRuleText = currentDiscount === 0 ? '(免手續費)' : `(成交額 × ${(feeRate * 100).toFixed(5)}%，低消 ${minFee} 元)`;
-        document.getElementById('buyFeeRule').innerText = feeRuleText;
-        document.getElementById('sellFeeRule').innerText = feeRuleText;
-
-        let taxPct = parseFloat((currentTaxRate * 100).toFixed(4));
-        document.getElementById('taxRule').innerText = currentTaxRate === 0 ? '(免證交稅 0%)' : `(賣出成交額 × ${taxPct}%)`;
-
         document.getElementById('totalCost').innerText = totalBuyCost.toLocaleString();
         document.getElementById('buyFee').innerText = buyFee.toLocaleString();
 
         if (buyPrice <= 0 || totalShares <= 0) {
             document.getElementById('sellFee').innerText = '0';
             document.getElementById('sellTax').innerText = '0';
+            document.getElementById('totalTradeFee').innerText = buyFee.toLocaleString();
             document.getElementById('breakevenPrice').innerText = '0.00';
             document.getElementById('ladderBody').innerHTML = '';
             return;
@@ -963,7 +945,6 @@
 
                 let temp = currentSell;
 
-                /* 擴充顯示至 +10 檔 */
                 for (let i = 1; i <= 10; i++) {
                     temp = getNextTick(temp);
                     let sBase = Math.round(temp * totalShares);
@@ -977,8 +958,10 @@
             if (currentSell > buyPrice * 3) break;
         }
 
+        let totalTradeFee = buyFee + breakevenSellFee + breakevenSellTax;
         document.getElementById('sellFee').innerText = breakevenSellFee.toLocaleString();
         document.getElementById('sellTax').innerText = breakevenSellTax.toLocaleString();
+        document.getElementById('totalTradeFee').innerText = totalTradeFee.toLocaleString();
         document.getElementById('breakevenPrice').innerText = breakevenPrice.toFixed(2);
 
         let tbody = document.getElementById('ladderBody');
